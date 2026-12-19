@@ -32,7 +32,10 @@ class SweepConfig:
 
     # 建議先抓小風機常用低次音速與低 Re 範圍
     mach_list: tuple[float, ...] = (0.01,0.05)
-    re_list: tuple[float, ...] = (25_000.0, 50_000.0, 100_000.0)
+    # re_list: tuple[float, ...] = (25_000.0, 50_000.0, 100_000.0)
+    re_list: tuple[float, ...] = (
+    15_000.0, 20_000.0, 30_000.0, 40_000.0,
+    50_000.0, 65_000.0, 80_000.0, 100_000.0, 120_000.0)
     alpha_start: float = -4.0
     alpha_end: float = 16.0
     alpha_step: float = 1.0

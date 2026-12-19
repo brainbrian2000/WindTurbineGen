@@ -1,6 +1,6 @@
+from __future__ import annotations
 """polar_io.py — 翼形極曲線匯入、多 Re 內插、Viterna 360° 外插與 Du-Selig 3D 修正"""
 """work with gemini"""
-from __future__ import annotations
 
 import re
 from pathlib import Path
@@ -269,6 +269,50 @@ class MultiRePolarTable:
         ld = cl_arr / cd_arr
         best_i = int(np.argmax(ld))
         return float(a_ref[best_i]), float(cl_arr[best_i]), float(cd_arr[best_i]), float(ld[best_i])
+
+
+    def select_cl_band_point(
+        self,
+        Re: float,
+        margin_ratio: float = 0.10,      # 距離 Cl_max 往下退 10% -> 中心在 0.90 * Cl_max
+        band_half_width: float = 0.05,   # 上下容許 ±5% -> 區間 [0.85, 0.95] * Cl_max
+        alpha_min: float = -2.0,
+        alpha_max: float = 18.0,
+    ) -> tuple[float, float, float]:
+        """在失速前 [1 - margin - band, 1 - margin + band] * Cl_max 區間內，
+        挑選 L/D 最高的 (alpha_opt, cl_opt, cd_opt)。
+        """
+        alphas = np.linspace(alpha_min, alpha_max, 201)  # 0.1° 解析度
+        cl_arr = np.empty_like(alphas)
+        cd_arr = np.empty_like(alphas)
+        for i, a in enumerate(alphas):
+            cl_arr[i], cd_arr[i] = self.eval(float(a), float(Re))
+
+        # 1) 找失速峰值 (Cl_max, alpha_stall)
+        idx_stall = int(np.argmax(cl_arr))
+        cl_max = float(cl_arr[idx_stall])
+
+        # 2) 只保留失速前的線性/上升段，避免抓到失速後掉落的那一側
+        a_pre = alphas[: idx_stall + 1]
+        cl_pre = cl_arr[: idx_stall + 1]
+        cd_pre = cd_arr[: idx_stall + 1]
+
+        # 3) 計算比例區間，例如 10% ± 5% -> [0.85 * Cl_max, 0.95 * Cl_max]
+        cl_low = cl_max * max(0.0, 1.0 - margin_ratio - band_half_width)
+        cl_high = cl_max * min(1.0, 1.0 - margin_ratio + band_half_width)
+
+        mask = (a_pre >= 0.0) & (cl_pre >= cl_low) & (cl_pre <= cl_high) & (cd_pre > 1e-5)
+
+        if np.any(mask):
+            ld = np.full_like(cl_pre, -1.0)
+            ld[mask] = cl_pre[mask] / cd_pre[mask]
+            idx = int(np.argmax(ld))
+        else:
+            # 保底：選最接近區間中心 (1 - margin_ratio) * Cl_max 的失速前點
+            cl_target = cl_max * (1.0 - margin_ratio)
+            idx = int(np.argmin(np.abs(cl_pre - cl_target)))
+
+        return float(a_pre[idx]), float(cl_pre[idx]), float(cd_pre[idx])
 
 
 def _load_polar_file(path: Path, header_skip: int = 0) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:

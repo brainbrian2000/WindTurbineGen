@@ -1,7 +1,7 @@
+from __future__ import annotations
 """bem_core.py — 參數配置、元素中點網格、葉片設計與耦合 Re 的 BEM 求解器"""
 """work with gemini"""
-from __future__ import annotations
-
+import math
 from dataclasses import dataclass
 import numpy as np
 
@@ -111,7 +111,8 @@ def design_blade(
     else:
         raise ValueError("design_mode 僅支援 'glauert' 或 'target_cp'")
 
-    chord = np.clip(chord, cfg.min_chord, cfg.max_chord)
+    # chord = np.clip(chord, cfg.min_chord, cfg.max_chord)
+    chord = enforce_smooth_decreasing_chord(r, chord, cfg.min_chord, cfg.max_chord, mode="monotone_smooth")
     theta_p = np.degrees(phi) - alpha_opt_deg
     pitch_tip = float(np.min(theta_p))
     twist = theta_p - pitch_tip
@@ -150,7 +151,12 @@ def design_blade_with_re_loop(
         alpha_opt = np.empty(cfg.n_sections, dtype=float)
         cl_opt = np.empty(cfg.n_sections, dtype=float)
         for i, tbl in enumerate(tables):
-            a_o, cl_o, _, _ = tbl.best_ld_point(float(re_est[i]))
+            # a_o, cl_o, _, _ = tbl.best_ld_point(float(re_est[i]))
+            a_o, cl_o, cd_opt = tbl.select_cl_band_point(
+                re_est[i],
+                margin_ratio=0.10,
+                band_half_width=0.05,
+            )
             alpha_opt[i] = a_o
             cl_opt[i] = max(cl_o, 0.1)
         design = design_blade(cfg, alpha_opt, cl_opt, mode=mode)
@@ -282,3 +288,29 @@ def sweep_cp_lambda(
         cp_vals[i] = res["cp"]
         ct_vals[i] = res["ct"]
     return lam_sweep, cp_vals, ct_vals
+
+
+def enforce_smooth_decreasing_chord(
+    r: np.ndarray,
+    chord_raw: np.ndarray,
+    min_chord: float,
+    max_chord: float,
+    mode: str = "monotone_smooth",
+) -> np.ndarray:
+    """確保弦長由葉根往葉尖平滑遞減。"""
+    c = np.clip(chord_raw.astype(float), min_chord, max_chord)
+
+    if mode == "linear":
+        # 做法 1：純線性錐形（最適合 H2D 列印、結構最穩）
+        c_root = float(c[0])
+        c_tip = float(min(c[-1], c_root))
+        return np.interp(r, [r[0], r[-1]], [c_root, c_tip])
+
+    # 做法 2：先禁止往外變寬 (cummin)，再用一次平滑移動平均消除折角，並再次確保遞減
+    c_mono = np.minimum.accumulate(c)
+    if len(c_mono) >= 3:
+        c_sm = c_mono.copy()
+        c_sm[1:-1] = 0.25 * c_mono[:-2] + 0.50 * c_mono[1:-1] + 0.25 * c_mono[2:]
+        c_mono = np.minimum.accumulate(c_sm)
+
+    return np.clip(c_mono, min_chord, max_chord)

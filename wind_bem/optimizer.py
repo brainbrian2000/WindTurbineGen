@@ -1,6 +1,6 @@
+from __future__ import annotations
 """optimizer.py — 參數最佳化掃描、等高線熱圖、性能曲線繪圖與 CAD CSV 匯出"""
 """work with gemini"""
-from __future__ import annotations
 
 import csv
 from dataclasses import replace
